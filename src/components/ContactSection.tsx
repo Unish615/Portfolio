@@ -12,6 +12,8 @@ import {
   AlertCircle,
   MessageSquare,
   ArrowUpRight,
+  Loader2,
+  ExternalLink,
 } from "lucide-react";
 import { GithubIcon, LinkedinIcon } from "@/components/icons";
 import { portfolioData } from "@/data/portfolio";
@@ -30,6 +32,13 @@ interface FormErrors {
   message?: string;
 }
 
+type SubmissionStatus =
+  | "idle"
+  | "sending"
+  | "sent"
+  | "activation_required"
+  | "error";
+
 export function ContactSection() {
   const { personal } = portfolioData;
 
@@ -44,7 +53,7 @@ export function ContactSection() {
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [submissionFeedback, setSubmissionFeedback] = useState<{
-    status: "idle" | "triggered";
+    status: SubmissionStatus;
     text?: string;
   }>({ status: "idle" });
 
@@ -72,25 +81,88 @@ export function ContactSection() {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const getFallbackMailLinks = () => {
+    const subjectEncoded = encodeURIComponent(
+      `[Portfolio Inquiry] ${formData.subject.trim()}`
+    );
+    const bodyEncoded = encodeURIComponent(
+      `Hi Unish,\n\n${formData.message.trim()}\n\n---\nFrom: ${formData.name.trim()}\nEmail: ${formData.email.trim()}`
+    );
+    return {
+      gmailUrl: `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(personal.email)}&su=${subjectEncoded}&body=${bodyEncoded}`,
+      mailtoUrl: `mailto:${personal.email}?subject=${subjectEncoded}&body=${bodyEncoded}`,
+    };
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!validate()) {
       return;
     }
 
-    const subjectEncoded = encodeURIComponent(`[Portfolio Inquiry] ${formData.subject}`);
-    const bodyEncoded = encodeURIComponent(
-      `Hi Unish,\n\n${formData.message}\n\n---\nFrom: ${formData.name}\nEmail: ${formData.email}`
-    );
-    const mailtoUrl = `mailto:${personal.email}?subject=${subjectEncoded}&body=${bodyEncoded}`;
+    setSubmissionFeedback({ status: "sending" });
 
-    window.location.href = mailtoUrl;
+    try {
+      const response = await fetch(
+        `https://formsubmit.co/ajax/${encodeURIComponent(personal.email)}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({
+            name: formData.name.trim(),
+            email: formData.email.trim(),
+            _replyto: formData.email.trim(),
+            _subject: `[Portfolio Inquiry] ${formData.subject.trim()}`,
+            subject: formData.subject.trim(),
+            message: formData.message.trim(),
+            _template: "table",
+            _captcha: "false",
+          }),
+        }
+      );
 
-    setSubmissionFeedback({
-      status: "triggered",
-      text: `Form validated successfully! Opening your email client to message ${personal.email}.`,
-    });
+      const data = (await response.json().catch(() => null)) as {
+        success?: boolean | string;
+        message?: string;
+      } | null;
+
+      const isSuccess =
+        response.ok && (data?.success === true || data?.success === "true");
+
+      if (isSuccess) {
+        setSubmissionFeedback({
+          status: "sent",
+          text: `Message sent successfully! Delivered to ${personal.email}.`,
+        });
+        setFormData({ name: "", email: "", subject: "", message: "" });
+        return;
+      }
+
+      const rawMessage = data?.message || "";
+      if (rawMessage.toLowerCase().includes("activat")) {
+        setSubmissionFeedback({
+          status: "activation_required",
+          text: `One-time activation needed: FormSubmit sent an activation link to ${personal.email}. Click "Activate Form" in that email once, then submit again — or send directly via Gmail below.`,
+        });
+        return;
+      }
+
+      setSubmissionFeedback({
+        status: "error",
+        text:
+          rawMessage ||
+          "Could not deliver via the web form right now. Please send directly using Gmail or your email app below.",
+      });
+    } catch {
+      setSubmissionFeedback({
+        status: "error",
+        text: "Network error while sending message. Please use Gmail or your email app below.",
+      });
+    }
   };
 
   const handleCopyEmail = async () => {
@@ -115,8 +187,13 @@ export function ContactSection() {
     }
   };
 
+  const { gmailUrl, mailtoUrl } = getFallbackMailLinks();
+
   return (
-    <section id="contact" className="py-24 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-20">
+    <section
+      id="contact"
+      className="py-24 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 scroll-mt-20"
+    >
       <motion.div
         initial={{ opacity: 0, y: 30 }}
         whileInView={{ opacity: 1, y: 0 }}
@@ -145,7 +222,8 @@ export function ContactSection() {
             </h2>
 
             <p className="text-sm sm:text-base text-[var(--text-secondary)] leading-relaxed mb-8">
-              I&apos;m seeking an entry-level Junior Developer role and open to collaborations. Feel free to contact me directly.
+              I&apos;m seeking an entry-level Junior Developer role and open to
+              collaborations. Feel free to contact me directly.
             </p>
 
             {/* Direct Details Cards */}
@@ -157,7 +235,9 @@ export function ContactSection() {
                     <Mail className="h-4 w-4" />
                   </div>
                   <div>
-                    <div className="text-[11px] text-[var(--text-secondary)] uppercase">Email</div>
+                    <div className="text-[11px] text-[var(--text-secondary)] uppercase">
+                      Email
+                    </div>
                     <div className="font-semibold text-[var(--text-primary)] select-all">
                       {personal.email}
                     </div>
@@ -173,7 +253,9 @@ export function ContactSection() {
                   {copiedEmail ? (
                     <>
                       <Check className="h-3.5 w-3.5 text-emerald-400" />
-                      <span className="text-[11px] text-emerald-400">Copied!</span>
+                      <span className="text-[11px] text-emerald-400">
+                        Copied!
+                      </span>
                     </>
                   ) : (
                     <>
@@ -191,7 +273,9 @@ export function ContactSection() {
                     <Phone className="h-4 w-4" />
                   </div>
                   <div>
-                    <div className="text-[11px] text-[var(--text-secondary)] uppercase">Phone</div>
+                    <div className="text-[11px] text-[var(--text-secondary)] uppercase">
+                      Phone
+                    </div>
                     <a
                       href={personal.socials.phoneUrl}
                       className="font-semibold text-[var(--text-primary)] hover:text-amber-400 transition-colors"
@@ -210,7 +294,9 @@ export function ContactSection() {
                   {copiedPhone ? (
                     <>
                       <Check className="h-3.5 w-3.5 text-emerald-400" />
-                      <span className="text-[11px] text-emerald-400">Copied!</span>
+                      <span className="text-[11px] text-emerald-400">
+                        Copied!
+                      </span>
                     </>
                   ) : (
                     <>
@@ -227,7 +313,9 @@ export function ContactSection() {
                   <MapPin className="h-4 w-4" />
                 </div>
                 <div>
-                  <div className="text-[11px] text-[var(--text-secondary)] uppercase">Location</div>
+                  <div className="text-[11px] text-[var(--text-secondary)] uppercase">
+                    Location
+                  </div>
                   <div className="font-semibold text-[var(--text-primary)]">
                     {personal.location}
                   </div>
@@ -272,28 +360,30 @@ export function ContactSection() {
               Send a Direct Message
             </h3>
             <p className="text-xs text-[var(--text-secondary)] mb-6">
-              Complete the form below to initiate communication with Unish.
+              Complete the form below to send a message directly to{" "}
+              <span className="font-mono text-violet-400">{personal.email}</span>.
             </p>
 
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Name */}
                 <div>
-                  <label className="block text-xs font-mono text-zinc-300 mb-1.5">
+                  <label className="block text-xs font-mono text-zinc-700 dark:text-zinc-300 mb-1.5">
                     Your Name <span className="text-violet-400">*</span>
                   </label>
                   <input
                     type="text"
+                    name="name"
                     value={formData.name}
                     onChange={(e) => {
                       setFormData({ ...formData, name: e.target.value });
                       if (errors.name) setErrors({ ...errors, name: undefined });
                     }}
                     placeholder="e.g. Alex Sharma"
-                    className={`w-full rounded-xl border bg-white/[0.04] px-4 py-3 text-xs sm:text-sm text-[var(--text-primary)] placeholder-zinc-500 focus:outline-none focus:ring-1 transition-all ${
+                    className={`w-full rounded-xl border bg-slate-100/80 dark:bg-white/[0.04] px-4 py-3 text-xs sm:text-sm text-[var(--text-primary)] placeholder-zinc-500 focus:outline-none focus:ring-1 transition-all ${
                       errors.name
                         ? "border-red-500 focus:ring-red-500"
-                        : "border-white/10 focus:border-violet-500 focus:ring-violet-500"
+                        : "border-slate-300 dark:border-white/10 focus:border-violet-500 focus:ring-violet-500"
                     }`}
                   />
                   {errors.name && (
@@ -306,21 +396,23 @@ export function ContactSection() {
 
                 {/* Email */}
                 <div>
-                  <label className="block text-xs font-mono text-zinc-300 mb-1.5">
+                  <label className="block text-xs font-mono text-zinc-700 dark:text-zinc-300 mb-1.5">
                     Your Email <span className="text-violet-400">*</span>
                   </label>
                   <input
                     type="email"
+                    name="email"
                     value={formData.email}
                     onChange={(e) => {
                       setFormData({ ...formData, email: e.target.value });
-                      if (errors.email) setErrors({ ...errors, email: undefined });
+                      if (errors.email)
+                        setErrors({ ...errors, email: undefined });
                     }}
                     placeholder="e.g. alex@example.com"
-                    className={`w-full rounded-xl border bg-white/[0.04] px-4 py-3 text-xs sm:text-sm text-[var(--text-primary)] placeholder-zinc-500 focus:outline-none focus:ring-1 transition-all ${
+                    className={`w-full rounded-xl border bg-slate-100/80 dark:bg-white/[0.04] px-4 py-3 text-xs sm:text-sm text-[var(--text-primary)] placeholder-zinc-500 focus:outline-none focus:ring-1 transition-all ${
                       errors.email
                         ? "border-red-500 focus:ring-red-500"
-                        : "border-white/10 focus:border-violet-500 focus:ring-violet-500"
+                        : "border-slate-300 dark:border-white/10 focus:border-violet-500 focus:ring-violet-500"
                     }`}
                   />
                   {errors.email && (
@@ -334,21 +426,23 @@ export function ContactSection() {
 
               {/* Subject */}
               <div>
-                <label className="block text-xs font-mono text-zinc-300 mb-1.5">
+                <label className="block text-xs font-mono text-zinc-700 dark:text-zinc-300 mb-1.5">
                   Subject <span className="text-violet-400">*</span>
                 </label>
                 <input
                   type="text"
+                  name="subject"
                   value={formData.subject}
                   onChange={(e) => {
                     setFormData({ ...formData, subject: e.target.value });
-                    if (errors.subject) setErrors({ ...errors, subject: undefined });
+                    if (errors.subject)
+                      setErrors({ ...errors, subject: undefined });
                   }}
                   placeholder="e.g. Junior Developer Role Opportunity"
-                  className={`w-full rounded-xl border bg-white/[0.04] px-4 py-3 text-xs sm:text-sm text-[var(--text-primary)] placeholder-zinc-500 focus:outline-none focus:ring-1 transition-all ${
+                  className={`w-full rounded-xl border bg-slate-100/80 dark:bg-white/[0.04] px-4 py-3 text-xs sm:text-sm text-[var(--text-primary)] placeholder-zinc-500 focus:outline-none focus:ring-1 transition-all ${
                     errors.subject
                       ? "border-red-500 focus:ring-red-500"
-                      : "border-white/10 focus:border-violet-500 focus:ring-violet-500"
+                      : "border-slate-300 dark:border-white/10 focus:border-violet-500 focus:ring-violet-500"
                   }`}
                 />
                 {errors.subject && (
@@ -361,21 +455,23 @@ export function ContactSection() {
 
               {/* Message */}
               <div>
-                <label className="block text-xs font-mono text-zinc-300 mb-1.5">
+                <label className="block text-xs font-mono text-zinc-700 dark:text-zinc-300 mb-1.5">
                   Message <span className="text-violet-400">*</span>
                 </label>
                 <textarea
+                  name="message"
                   rows={4}
                   value={formData.message}
                   onChange={(e) => {
                     setFormData({ ...formData, message: e.target.value });
-                    if (errors.message) setErrors({ ...errors, message: undefined });
+                    if (errors.message)
+                      setErrors({ ...errors, message: undefined });
                   }}
                   placeholder="Write your message here..."
-                  className={`w-full rounded-xl border bg-white/[0.04] px-4 py-3 text-xs sm:text-sm text-[var(--text-primary)] placeholder-zinc-500 focus:outline-none focus:ring-1 transition-all ${
+                  className={`w-full rounded-xl border bg-slate-100/80 dark:bg-white/[0.04] px-4 py-3 text-xs sm:text-sm text-[var(--text-primary)] placeholder-zinc-500 focus:outline-none focus:ring-1 transition-all ${
                     errors.message
                       ? "border-red-500 focus:ring-red-500"
-                      : "border-white/10 focus:border-violet-500 focus:ring-violet-500"
+                      : "border-slate-300 dark:border-white/10 focus:border-violet-500 focus:ring-violet-500"
                   }`}
                 />
                 {errors.message && (
@@ -389,25 +485,72 @@ export function ContactSection() {
               {/* Submit Button */}
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-violet-500/25 hover:bg-violet-500 transition-all cursor-pointer"
+                disabled={submissionFeedback.status === "sending"}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-violet-500/25 hover:bg-violet-500 disabled:opacity-60 disabled:cursor-not-allowed transition-all cursor-pointer"
               >
-                <span>Send Message</span>
-                <Send className="h-4 w-4" />
+                {submissionFeedback.status === "sending" ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Sending Message...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Send Message</span>
+                    <Send className="h-4 w-4" />
+                  </>
+                )}
               </button>
             </form>
 
             {/* Honest Feedback Status */}
             <AnimatePresence>
-              {submissionFeedback.status === "triggered" && (
+              {submissionFeedback.status === "sent" && (
                 <motion.div
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}
-                  className="mt-4 rounded-xl border border-violet-500/30 bg-violet-500/10 p-3.5 text-xs text-violet-300 font-mono"
+                  className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-700 dark:text-emerald-300 font-mono"
                 >
                   <div className="flex items-start gap-2">
-                    <Check className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <Check className="h-4 w-4 text-emerald-500 dark:text-emerald-400 shrink-0 mt-0.5" />
                     <span>{submissionFeedback.text}</span>
+                  </div>
+                </motion.div>
+              )}
+
+              {(submissionFeedback.status === "activation_required" ||
+                submissionFeedback.status === "error") && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  className={`mt-4 rounded-xl border p-4 text-xs font-mono space-y-3 ${
+                    submissionFeedback.status === "activation_required"
+                      ? "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+                      : "border-red-500/30 bg-red-500/10 text-red-800 dark:text-red-200"
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>{submissionFeedback.text}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <a
+                      href={gmailUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900/10 dark:bg-white/10 hover:bg-slate-900/20 dark:hover:bg-white/20 px-3 py-1.5 text-[11px] font-semibold text-[var(--text-primary)] transition-colors"
+                    >
+                      <span>Open in Gmail Web</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                    <a
+                      href={mailtoUrl}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-white/15 bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/15 dark:hover:bg-white/15 px-3 py-1.5 text-[11px] font-semibold text-[var(--text-primary)] transition-colors"
+                    >
+                      <span>Open Default Mail App</span>
+                      <Mail className="h-3 w-3" />
+                    </a>
                   </div>
                 </motion.div>
               )}
