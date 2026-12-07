@@ -14,12 +14,15 @@ import {
   ArrowUpRight,
   Loader2,
   ExternalLink,
+  ShieldCheck,
+  Lock,
 } from "lucide-react";
 import { GithubIcon, LinkedinIcon } from "@/components/icons";
 import { portfolioData } from "@/data/portfolio";
 
 interface FormState {
   name: string;
+  phone: string;
   email: string;
   subject: string;
   message: string;
@@ -27,6 +30,7 @@ interface FormState {
 
 interface FormErrors {
   name?: string;
+  phone?: string;
   email?: string;
   subject?: string;
   message?: string;
@@ -39,11 +43,14 @@ type SubmissionStatus =
   | "activation_required"
   | "error";
 
+type EmailVerifyStatus = "idle" | "verifying" | "verified" | "failed";
+
 export function ContactSection() {
   const { personal } = portfolioData;
 
   const [formData, setFormData] = useState<FormState>({
     name: "",
+    phone: "",
     email: "",
     subject: "",
     message: "",
@@ -52,10 +59,29 @@ export function ContactSection() {
   const [errors, setErrors] = useState<FormErrors>({});
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [copiedPhone, setCopiedPhone] = useState(false);
+
+  const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
+  const [emailVerifyStatus, setEmailVerifyStatus] =
+    useState<EmailVerifyStatus>("idle");
+  const [emailVerifyMessage, setEmailVerifyMessage] = useState<string>("");
+
   const [submissionFeedback, setSubmissionFeedback] = useState<{
     status: SubmissionStatus;
     text?: string;
   }>({ status: "idle" });
+
+  const normalizedCurrentEmail = formData.email.trim().toLowerCase();
+  const isEmailVerified =
+    emailVerifyStatus === "verified" &&
+    verifiedEmail !== null &&
+    verifiedEmail === normalizedCurrentEmail;
+
+  const validatePhone = (rawPhone: string): boolean => {
+    const trimmed = rawPhone.trim();
+    if (!/^[+\d\s()-]{7,20}$/.test(trimmed)) return false;
+    const digitCount = trimmed.replace(/\D/g, "").length;
+    return digitCount >= 7 && digitCount <= 15;
+  };
 
   const validate = (): boolean => {
     const newErrors: FormErrors = {};
@@ -64,9 +90,17 @@ export function ContactSection() {
       newErrors.name = "Please enter your full name (minimum 2 characters).";
     }
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!formData.phone.trim() || !validatePhone(formData.phone)) {
+      newErrors.phone =
+        "Please enter a valid phone number (7–15 digits, e.g. +977 98XXXXXXXX).";
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
     if (!formData.email.trim() || !emailRegex.test(formData.email.trim())) {
       newErrors.email = "Please provide a valid email address.";
+    } else if (!isEmailVerified) {
+      newErrors.email =
+        "Please verify your email address first to gain access to send a message.";
     }
 
     if (!formData.subject.trim() || formData.subject.trim().length < 3) {
@@ -81,12 +115,72 @@ export function ContactSection() {
     return Object.keys(newErrors).length === 0;
   };
 
+  const handleVerifyEmail = async () => {
+    const emailToVerify = formData.email.trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+    if (!emailToVerify || !emailRegex.test(emailToVerify)) {
+      setEmailVerifyStatus("failed");
+      setVerifiedEmail(null);
+      setEmailVerifyMessage("Please enter a valid email address first.");
+      setErrors((prev) => ({
+        ...prev,
+        email: "Please enter a valid email address first.",
+      }));
+      return;
+    }
+
+    setEmailVerifyStatus("verifying");
+    setEmailVerifyMessage("");
+    setErrors((prev) => ({ ...prev, email: undefined }));
+
+    try {
+      const response = await fetch("/api/verify-email", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ email: emailToVerify }),
+      });
+
+      const data = (await response.json().catch(() => null)) as {
+        verified?: boolean;
+        email?: string;
+        domain?: string;
+        error?: string;
+      } | null;
+
+      if (response.ok && data?.verified) {
+        setVerifiedEmail(data.email || emailToVerify);
+        setEmailVerifyStatus("verified");
+        setEmailVerifyMessage(
+          `Email verified (${data.domain} mail server active). Sending unlocked.`
+        );
+        setErrors((prev) => ({ ...prev, email: undefined }));
+      } else {
+        setVerifiedEmail(null);
+        setEmailVerifyStatus("failed");
+        const errText =
+          data?.error || "Email verification failed. Use a valid email.";
+        setEmailVerifyMessage(errText);
+        setErrors((prev) => ({ ...prev, email: errText }));
+      }
+    } catch {
+      setVerifiedEmail(null);
+      setEmailVerifyStatus("failed");
+      const errText = "Could not reach verification service. Please try again.";
+      setEmailVerifyMessage(errText);
+      setErrors((prev) => ({ ...prev, email: errText }));
+    }
+  };
+
   const getFallbackMailLinks = () => {
     const subjectEncoded = encodeURIComponent(
       `[Portfolio Inquiry] ${formData.subject.trim()}`
     );
     const bodyEncoded = encodeURIComponent(
-      `Hi Unish,\n\n${formData.message.trim()}\n\n---\nFrom: ${formData.name.trim()}\nEmail: ${formData.email.trim()}`
+      `Hi Unish,\n\n${formData.message.trim()}\n\n---\nFrom: ${formData.name.trim()}\nPhone: ${formData.phone.trim()}\nEmail: ${formData.email.trim()}`
     );
     return {
       gmailUrl: `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(personal.email)}&su=${subjectEncoded}&body=${bodyEncoded}`,
@@ -98,6 +192,14 @@ export function ContactSection() {
     e.preventDefault();
 
     if (!validate()) {
+      return;
+    }
+
+    if (!isEmailVerified) {
+      setErrors((prev) => ({
+        ...prev,
+        email: "Only verified emails can send messages. Click Verify Email first.",
+      }));
       return;
     }
 
@@ -114,6 +216,7 @@ export function ContactSection() {
           },
           body: JSON.stringify({
             name: formData.name.trim(),
+            phone: formData.phone.trim(),
             email: formData.email.trim(),
             _replyto: formData.email.trim(),
             _subject: `[Portfolio Inquiry] ${formData.subject.trim()}`,
@@ -138,7 +241,16 @@ export function ContactSection() {
           status: "sent",
           text: `Message sent successfully! Delivered to ${personal.email}.`,
         });
-        setFormData({ name: "", email: "", subject: "", message: "" });
+        setFormData({
+          name: "",
+          phone: "",
+          email: "",
+          subject: "",
+          message: "",
+        });
+        setVerifiedEmail(null);
+        setEmailVerifyStatus("idle");
+        setEmailVerifyMessage("");
         return;
       }
 
@@ -360,11 +472,12 @@ export function ContactSection() {
               Send a Direct Message
             </h3>
             <p className="text-xs text-[var(--text-secondary)] mb-6">
-              Complete the form below to send a message directly to{" "}
+              Verify your email below to unlock direct message delivery to{" "}
               <span className="font-mono text-violet-400">{personal.email}</span>.
             </p>
 
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
+              {/* Name & Phone Number Row */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Name */}
                 <div>
@@ -388,40 +501,145 @@ export function ContactSection() {
                   />
                   {errors.name && (
                     <p className="flex items-center gap-1 text-[11px] text-red-400 mt-1">
-                      <AlertCircle className="h-3 w-3" />
+                      <AlertCircle className="h-3 w-3 shrink-0" />
                       <span>{errors.name}</span>
                     </p>
                   )}
                 </div>
 
-                {/* Email */}
+                {/* Phone Number */}
                 <div>
                   <label className="block text-xs font-mono text-zinc-700 dark:text-zinc-300 mb-1.5">
+                    Phone Number <span className="text-violet-400">*</span>
+                  </label>
+                  <input
+                    type="tel"
+                    name="phone"
+                    value={formData.phone}
+                    onChange={(e) => {
+                      setFormData({ ...formData, phone: e.target.value });
+                      if (errors.phone)
+                        setErrors({ ...errors, phone: undefined });
+                    }}
+                    placeholder="e.g. +977 98XXXXXXXX"
+                    className={`w-full rounded-xl border bg-slate-100/80 dark:bg-white/[0.04] px-4 py-3 text-xs sm:text-sm text-[var(--text-primary)] placeholder-zinc-500 focus:outline-none focus:ring-1 transition-all ${
+                      errors.phone
+                        ? "border-red-500 focus:ring-red-500"
+                        : "border-slate-300 dark:border-white/10 focus:border-violet-500 focus:ring-violet-500"
+                    }`}
+                  />
+                  {errors.phone && (
+                    <p className="flex items-center gap-1 text-[11px] text-red-400 mt-1">
+                      <AlertCircle className="h-3 w-3 shrink-0" />
+                      <span>{errors.phone}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Email + Verify Gate */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-mono text-zinc-700 dark:text-zinc-300">
                     Your Email <span className="text-violet-400">*</span>
                   </label>
+                  {isEmailVerified ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-mono text-emerald-500 dark:text-emerald-400">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      <span>Verified Access</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-mono text-amber-600 dark:text-amber-400">
+                      <Lock className="h-3 w-3" />
+                      <span>Verification required</span>
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="email"
                     name="email"
                     value={formData.email}
                     onChange={(e) => {
-                      setFormData({ ...formData, email: e.target.value });
+                      const nextEmail = e.target.value;
+                      setFormData({ ...formData, email: nextEmail });
+                      if (
+                        verifiedEmail &&
+                        nextEmail.trim().toLowerCase() !== verifiedEmail
+                      ) {
+                        setVerifiedEmail(null);
+                        setEmailVerifyStatus("idle");
+                        setEmailVerifyMessage("");
+                      } else if (emailVerifyStatus === "failed") {
+                        setEmailVerifyStatus("idle");
+                        setEmailVerifyMessage("");
+                      }
                       if (errors.email)
                         setErrors({ ...errors, email: undefined });
                     }}
-                    placeholder="e.g. alex@example.com"
-                    className={`w-full rounded-xl border bg-slate-100/80 dark:bg-white/[0.04] px-4 py-3 text-xs sm:text-sm text-[var(--text-primary)] placeholder-zinc-500 focus:outline-none focus:ring-1 transition-all ${
+                    placeholder="e.g. alex@gmail.com"
+                    className={`flex-1 rounded-xl border bg-slate-100/80 dark:bg-white/[0.04] px-4 py-3 text-xs sm:text-sm text-[var(--text-primary)] placeholder-zinc-500 focus:outline-none focus:ring-1 transition-all ${
                       errors.email
                         ? "border-red-500 focus:ring-red-500"
-                        : "border-slate-300 dark:border-white/10 focus:border-violet-500 focus:ring-violet-500"
+                        : isEmailVerified
+                          ? "border-emerald-500/60 focus:border-emerald-500 focus:ring-emerald-500"
+                          : "border-slate-300 dark:border-white/10 focus:border-violet-500 focus:ring-violet-500"
                     }`}
                   />
-                  {errors.email && (
-                    <p className="flex items-center gap-1 text-[11px] text-red-400 mt-1">
-                      <AlertCircle className="h-3 w-3" />
-                      <span>{errors.email}</span>
-                    </p>
-                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleVerifyEmail}
+                    disabled={emailVerifyStatus === "verifying"}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-3 text-xs font-mono font-semibold transition-all cursor-pointer shrink-0 ${
+                      isEmailVerified
+                        ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                        : "border border-violet-500/40 bg-violet-600/15 text-violet-700 dark:text-violet-300 hover:bg-violet-600 hover:text-white"
+                    } disabled:opacity-60 disabled:cursor-not-allowed`}
+                  >
+                    {emailVerifyStatus === "verifying" ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Verifying...</span>
+                      </>
+                    ) : isEmailVerified ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Verified</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        <span>Verify Email</span>
+                      </>
+                    )}
+                  </button>
                 </div>
+
+                {errors.email ? (
+                  <p className="flex items-center gap-1 text-[11px] text-red-400 mt-1.5">
+                    <AlertCircle className="h-3 w-3 shrink-0" />
+                    <span>{errors.email}</span>
+                  </p>
+                ) : (
+                  emailVerifyMessage && (
+                    <p
+                      className={`flex items-center gap-1 text-[11px] mt-1.5 font-mono ${
+                        isEmailVerified
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-amber-600 dark:text-amber-400"
+                      }`}
+                    >
+                      {isEmailVerified ? (
+                        <Check className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <AlertCircle className="h-3 w-3 shrink-0" />
+                      )}
+                      <span>{emailVerifyMessage}</span>
+                    </p>
+                  )
+                )}
               </div>
 
               {/* Subject */}
@@ -447,7 +665,7 @@ export function ContactSection() {
                 />
                 {errors.subject && (
                   <p className="flex items-center gap-1 text-[11px] text-red-400 mt-1">
-                    <AlertCircle className="h-3 w-3" />
+                    <AlertCircle className="h-3 w-3 shrink-0" />
                     <span>{errors.subject}</span>
                   </p>
                 )}
@@ -476,22 +694,33 @@ export function ContactSection() {
                 />
                 {errors.message && (
                   <p className="flex items-center gap-1 text-[11px] text-red-400 mt-1">
-                    <AlertCircle className="h-3 w-3" />
+                    <AlertCircle className="h-3 w-3 shrink-0" />
                     <span>{errors.message}</span>
                   </p>
                 )}
               </div>
 
-              {/* Submit Button */}
+              {/* Submit Button — gated until email is verified */}
               <button
                 type="submit"
-                disabled={submissionFeedback.status === "sending"}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-violet-500/25 hover:bg-violet-500 disabled:opacity-60 disabled:cursor-not-allowed transition-all cursor-pointer"
+                disabled={
+                  !isEmailVerified || submissionFeedback.status === "sending"
+                }
+                className={`w-full inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3.5 text-sm font-semibold transition-all ${
+                  isEmailVerified
+                    ? "bg-violet-600 text-white shadow-lg shadow-violet-500/25 hover:bg-violet-500 cursor-pointer"
+                    : "bg-slate-200 dark:bg-white/10 text-slate-500 dark:text-zinc-400 border border-slate-300 dark:border-white/10 cursor-not-allowed"
+                } disabled:opacity-75`}
               >
                 {submissionFeedback.status === "sending" ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
                     <span>Sending Message...</span>
+                  </>
+                ) : !isEmailVerified ? (
+                  <>
+                    <Lock className="h-4 w-4" />
+                    <span>Verify Email to Unlock Sending</span>
                   </>
                 ) : (
                   <>
