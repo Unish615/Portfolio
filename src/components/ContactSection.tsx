@@ -13,7 +13,6 @@ import {
   MessageSquare,
   ArrowUpRight,
   Loader2,
-  ExternalLink,
   ShieldCheck,
   Lock,
 } from "lucide-react";
@@ -36,13 +35,7 @@ interface FormErrors {
   message?: string;
 }
 
-type SubmissionStatus =
-  | "idle"
-  | "sending"
-  | "sent"
-  | "activation_required"
-  | "error";
-
+type SubmissionStatus = "idle" | "sending" | "sent" | "error";
 type EmailVerifyStatus = "idle" | "verifying" | "verified" | "failed";
 
 export function ContactSection() {
@@ -175,19 +168,6 @@ export function ContactSection() {
     }
   };
 
-  const getFallbackMailLinks = () => {
-    const subjectEncoded = encodeURIComponent(
-      `[Portfolio Inquiry] ${formData.subject.trim()}`
-    );
-    const bodyEncoded = encodeURIComponent(
-      `Hi Unish,\n\n${formData.message.trim()}\n\n---\nFrom: ${formData.name.trim()}\nPhone: ${formData.phone.trim()}\nEmail: ${formData.email.trim()}`
-    );
-    return {
-      gmailUrl: `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(personal.email)}&su=${subjectEncoded}&body=${bodyEncoded}`,
-      mailtoUrl: `mailto:${personal.email}?subject=${subjectEncoded}&body=${bodyEncoded}`,
-    };
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -206,40 +186,33 @@ export function ContactSection() {
     setSubmissionFeedback({ status: "sending" });
 
     try {
-      const response = await fetch(
-        `https://formsubmit.co/ajax/${encodeURIComponent(personal.email)}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({
-            name: formData.name.trim(),
-            phone: formData.phone.trim(),
-            email: formData.email.trim(),
-            _replyto: formData.email.trim(),
-            _subject: `[Portfolio Inquiry] ${formData.subject.trim()}`,
-            subject: formData.subject.trim(),
-            message: formData.message.trim(),
-            _template: "table",
-            _captcha: "false",
-          }),
-        }
-      );
+      const response = await fetch("/api/contact", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          name: formData.name.trim(),
+          phone: formData.phone.trim(),
+          email: formData.email.trim(),
+          subject: formData.subject.trim(),
+          message: formData.message.trim(),
+        }),
+      });
 
       const data = (await response.json().catch(() => null)) as {
-        success?: boolean | string;
+        sent?: boolean;
         message?: string;
+        error?: string;
       } | null;
 
-      const isSuccess =
-        response.ok && (data?.success === true || data?.success === "true");
-
-      if (isSuccess) {
+      if (response.ok && data?.sent) {
         setSubmissionFeedback({
           status: "sent",
-          text: `Message sent successfully! Delivered to ${personal.email}.`,
+          text:
+            data.message ||
+            `Message sent directly to ${personal.email}!`,
         });
         setFormData({
           name: "",
@@ -254,25 +227,16 @@ export function ContactSection() {
         return;
       }
 
-      const rawMessage = data?.message || "";
-      if (rawMessage.toLowerCase().includes("activat")) {
-        setSubmissionFeedback({
-          status: "activation_required",
-          text: `One-time activation needed: FormSubmit sent an activation link to ${personal.email}. Click "Activate Form" in that email once, then submit again — or send directly via Gmail below.`,
-        });
-        return;
-      }
-
       setSubmissionFeedback({
         status: "error",
         text:
-          rawMessage ||
-          "Could not deliver via the web form right now. Please send directly using Gmail or your email app below.",
+          data?.error ||
+          "Could not send message right now. Please try again shortly.",
       });
     } catch {
       setSubmissionFeedback({
         status: "error",
-        text: "Network error while sending message. Please use Gmail or your email app below.",
+        text: "Network error while sending message. Please try again.",
       });
     }
   };
@@ -298,8 +262,6 @@ export function ContactSection() {
       setTimeout(() => setCopiedPhone(false), 2500);
     }
   };
-
-  const { gmailUrl, mailtoUrl } = getFallbackMailLinks();
 
   return (
     <section
@@ -472,8 +434,9 @@ export function ContactSection() {
               Send a Direct Message
             </h3>
             <p className="text-xs text-[var(--text-secondary)] mb-6">
-              Verify your email below to unlock direct message delivery to{" "}
-              <span className="font-mono text-violet-400">{personal.email}</span>.
+              Verify your email below to send directly to{" "}
+              <span className="font-mono text-violet-400">{personal.email}</span>{" "}
+              without leaving this page.
             </p>
 
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
@@ -715,7 +678,7 @@ export function ContactSection() {
                 {submissionFeedback.status === "sending" ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Sending Message...</span>
+                    <span>Sending to Gmail...</span>
                   </>
                 ) : !isEmailVerified ? (
                   <>
@@ -747,39 +710,16 @@ export function ContactSection() {
                 </motion.div>
               )}
 
-              {(submissionFeedback.status === "activation_required" ||
-                submissionFeedback.status === "error") && (
+              {submissionFeedback.status === "error" && (
                 <motion.div
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}
-                  className={`mt-4 rounded-xl border p-4 text-xs font-mono space-y-3 ${
-                    submissionFeedback.status === "activation_required"
-                      ? "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200"
-                      : "border-red-500/30 bg-red-500/10 text-red-800 dark:text-red-200"
-                  }`}
+                  className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs font-mono text-red-800 dark:text-red-200"
                 >
                   <div className="flex items-start gap-2">
                     <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                     <span>{submissionFeedback.text}</span>
-                  </div>
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <a
-                      href={gmailUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900/10 dark:bg-white/10 hover:bg-slate-900/20 dark:hover:bg-white/20 px-3 py-1.5 text-[11px] font-semibold text-[var(--text-primary)] transition-colors"
-                    >
-                      <span>Open in Gmail Web</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                    <a
-                      href={mailtoUrl}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-white/15 bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/15 dark:hover:bg-white/15 px-3 py-1.5 text-[11px] font-semibold text-[var(--text-primary)] transition-colors"
-                    >
-                      <span>Open Default Mail App</span>
-                      <Mail className="h-3 w-3" />
-                    </a>
                   </div>
                 </motion.div>
               )}
