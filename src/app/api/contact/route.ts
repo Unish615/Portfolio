@@ -2,6 +2,7 @@ import nodemailer from "nodemailer";
 import { NextResponse } from "next/server";
 import { verifyEmailAddress } from "@/lib/email-verify";
 import { portfolioData } from "@/data/portfolio";
+import { formatNepalTime } from "@/lib/utils";
 
 function escapeHtml(text: string): string {
   return text
@@ -101,6 +102,7 @@ export async function POST(request: Request) {
     });
 
     const recipientEmail = portfolioData.personal.email;
+    const nepalTime = formatNepalTime();
 
     await transporter.sendMail({
       from: `"Portfolio Contact" <${gmailUser}>`,
@@ -114,6 +116,7 @@ export async function POST(request: Request) {
         `Email: ${verification.email} (Verified MX: ${verification.domain})`,
         `Phone: ${phone}`,
         `Subject: ${subject}`,
+        `Submitted (Nepal Time): ${nepalTime}`,
         ``,
         `Message:`,
         message,
@@ -127,7 +130,7 @@ export async function POST(request: Request) {
           <div style="padding: 24px;">
             <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
               <tr>
-                <td style="padding: 8px 0; color: #a1a1aa; width: 110px;">Name</td>
+                <td style="padding: 8px 0; color: #a1a1aa; width: 130px;">Name</td>
                 <td style="padding: 8px 0; color: #ffffff; font-weight: 600;">${escapeHtml(name)}</td>
               </tr>
               <tr>
@@ -142,6 +145,10 @@ export async function POST(request: Request) {
                 <td style="padding: 8px 0; color: #a1a1aa;">Subject</td>
                 <td style="padding: 8px 0; color: #ffffff; font-weight: 600;">${escapeHtml(subject)}</td>
               </tr>
+              <tr>
+                <td style="padding: 8px 0; color: #a1a1aa;">Nepal Time</td>
+                <td style="padding: 8px 0; color: #34d399; font-family: monospace; font-size: 13px;">${escapeHtml(nepalTime)}</td>
+              </tr>
             </table>
             <div style="margin-top: 20px; padding: 16px; background: #12151d; border-radius: 12px; border: 1px solid #27272a;">
               <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: #a1a1aa; margin-bottom: 8px;">Message</div>
@@ -154,7 +161,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       sent: true,
-      message: `Message sent directly to ${recipientEmail}!`,
+      nepalTime,
+      message: `Message sent directly to ${recipientEmail} at ${nepalTime}!`,
     });
   } catch (err) {
     console.error("Failed to send contact email:", err);

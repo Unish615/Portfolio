@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { GithubIcon, LinkedinIcon } from "@/components/icons";
 import { portfolioData } from "@/data/portfolio";
+import { formatNepalTime } from "@/lib/utils";
 
 interface FormState {
   name: string;
@@ -189,6 +190,20 @@ export function ContactSection() {
     }
 
     setSubmissionFeedback({ status: "sending" });
+    const nepalTime = formatNepalTime();
+
+    const resetForm = () => {
+      setFormData({
+        name: "",
+        phone: "",
+        email: "",
+        subject: "",
+        message: "",
+      });
+      setVerifiedEmail(null);
+      setEmailVerifyStatus("idle");
+      setEmailVerifyMessage("");
+    };
 
     try {
       const response = await fetch("/api/contact", {
@@ -218,18 +233,9 @@ export function ContactSection() {
           status: "sent",
           text:
             data.message ||
-            `Message sent directly to ${personal.email}!`,
+            `Message sent directly to ${personal.email} at ${nepalTime}!`,
         });
-        setFormData({
-          name: "",
-          phone: "",
-          email: "",
-          subject: "",
-          message: "",
-        });
-        setVerifiedEmail(null);
-        setEmailVerifyStatus("idle");
-        setEmailVerifyMessage("");
+        resetForm();
         return;
       }
 
@@ -246,10 +252,11 @@ export function ContactSection() {
               name: formData.name.trim(),
               phone: formData.phone.trim(),
               email: formData.email.trim(),
+              submitted_nepal_time: nepalTime,
               _replyto: formData.email.trim(),
               _subject: `[Portfolio Message] ${formData.subject.trim()}`,
               subject: formData.subject.trim(),
-              message: formData.message.trim(),
+              message: `${formData.message.trim()}\n\n---\nSubmitted (Nepal Time): ${nepalTime}`,
               _template: "table",
               _captcha: "false",
             }),
@@ -268,18 +275,9 @@ export function ContactSection() {
         if (relaySuccess) {
           setSubmissionFeedback({
             status: "sent",
-            text: `Message sent directly to ${personal.email}!`,
+            text: `Message sent directly to ${personal.email} at ${nepalTime}!`,
           });
-          setFormData({
-            name: "",
-            phone: "",
-            email: "",
-            subject: "",
-            message: "",
-          });
-          setVerifiedEmail(null);
-          setEmailVerifyStatus("idle");
-          setEmailVerifyMessage("");
+          resetForm();
           return;
         }
 
