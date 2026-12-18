@@ -84,11 +84,9 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           sent: false,
-          code: "SMTP_NOT_CONFIGURED",
-          error:
-            "Direct Gmail delivery is not configured yet on the server. Add GMAIL_APP_PASSWORD in Vercel Environment Variables to send directly to Gmail.",
+          useRelay: true,
         },
-        { status: 503 }
+        { status: 200 }
       );
     }
 

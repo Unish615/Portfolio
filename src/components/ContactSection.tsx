@@ -35,7 +35,12 @@ interface FormErrors {
   message?: string;
 }
 
-type SubmissionStatus = "idle" | "sending" | "sent" | "error";
+type SubmissionStatus =
+  | "idle"
+  | "sending"
+  | "sent"
+  | "activation_required"
+  | "error";
 type EmailVerifyStatus = "idle" | "verifying" | "verified" | "failed";
 
 export function ContactSection() {
@@ -203,6 +208,7 @@ export function ContactSection() {
 
       const data = (await response.json().catch(() => null)) as {
         sent?: boolean;
+        useRelay?: boolean;
         message?: string;
         error?: string;
       } | null;
@@ -224,6 +230,74 @@ export function ContactSection() {
         setVerifiedEmail(null);
         setEmailVerifyStatus("idle");
         setEmailVerifyMessage("");
+        return;
+      }
+
+      if (response.ok && data?.useRelay) {
+        const relayResponse = await fetch(
+          `https://formsubmit.co/ajax/${encodeURIComponent(personal.email)}`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+            },
+            body: JSON.stringify({
+              name: formData.name.trim(),
+              phone: formData.phone.trim(),
+              email: formData.email.trim(),
+              _replyto: formData.email.trim(),
+              _subject: `[Portfolio Message] ${formData.subject.trim()}`,
+              subject: formData.subject.trim(),
+              message: formData.message.trim(),
+              _template: "table",
+              _captcha: "false",
+            }),
+          }
+        );
+
+        const relayData = (await relayResponse.json().catch(() => null)) as {
+          success?: boolean | string;
+          message?: string;
+        } | null;
+
+        const relaySuccess =
+          relayResponse.ok &&
+          (relayData?.success === true || relayData?.success === "true");
+
+        if (relaySuccess) {
+          setSubmissionFeedback({
+            status: "sent",
+            text: `Message sent directly to ${personal.email}!`,
+          });
+          setFormData({
+            name: "",
+            phone: "",
+            email: "",
+            subject: "",
+            message: "",
+          });
+          setVerifiedEmail(null);
+          setEmailVerifyStatus("idle");
+          setEmailVerifyMessage("");
+          return;
+        }
+
+        const relayMessage = relayData?.message || "";
+        if (relayMessage.toLowerCase().includes("activat")) {
+          setSubmissionFeedback({
+            status: "activation_required",
+            text: `One-time Gmail activation needed: Check ${personal.email} for the FormSubmit email and click "Activate Form" once. After that, every message will arrive directly in your Gmail inbox.`,
+          });
+          return;
+        }
+
+        setSubmissionFeedback({
+          status: "error",
+          text:
+            relayMessage ||
+            "Could not deliver message right now. Please try again shortly.",
+        });
         return;
       }
 
@@ -710,12 +784,17 @@ export function ContactSection() {
                 </motion.div>
               )}
 
-              {submissionFeedback.status === "error" && (
+              {(submissionFeedback.status === "activation_required" ||
+                submissionFeedback.status === "error") && (
                 <motion.div
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}
-                  className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs font-mono text-red-800 dark:text-red-200"
+                  className={`mt-4 rounded-xl border p-4 text-xs font-mono ${
+                    submissionFeedback.status === "activation_required"
+                      ? "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+                      : "border-red-500/30 bg-red-500/10 text-red-800 dark:text-red-200"
+                  }`}
                 >
                   <div className="flex items-start gap-2">
                     <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
